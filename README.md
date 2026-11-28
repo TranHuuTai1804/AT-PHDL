@@ -66,6 +66,22 @@ Sản phẩm chạy trên ảnh nhóm: `recovered/case<N>/` (kèm `SHA256SUMS`) 
 python recover.py --image case1.img --case 1 --out recovered/case1 --log logs/case1.log.jsonl
 ```
 
+## Phần Thành viên B — TH1
+
+`BaiLam.case1()` gọi `case1.phuc_hoi_case1()`. Chương trình không tin SC/SB/SF ở sector 0 và bản sao sector 6, mà suy lại từ các cấu trúc còn nguyên: SB là sector đầu tiên mang chữ ký FAT[0]/FAT[1]; SF là khoảng cách để hai bảng FAT giống hệt từng byte; SC là giá trị duy nhất làm entry `.`/`..` của thư mục con nằm đúng chỗ và độ dài chuỗi FAT khớp kích thước tập tin. Không cố định offset/giá trị, chỉ đọc ảnh đầu vào, chỉ dùng thư viện chuẩn.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+python recover.py --image 12345/fat32/case1.img --case 1 --out recovered/case1 --log logs/case1.log.jsonl
+python -m unittest discover -s tests -v
+```
+
+- Nhật ký gồm ba phần để đối chiếu với báo cáo: **chẩn đoán** (đọc volume theo BPB đang ghi: chữ ký FAT tại SB, SB + SF và thư mục gốc đều sai), **suy luận** SB/SF/SC kèm lý do loại từng ứng viên, **kiểm chứng độc lập** (FSInfo n = F + U chỉ đúng với SC tìm được; chữ ký đầu từng tập tin).
+- Chương báo cáo để ghép vào báo cáo chung: [docs/BaoCao_ThanhVienB_TH1.md](docs/BaoCao_ThanhVienB_TH1.md).
+- Kiểm thử: 6 bài trong `tests/test_case1.py` (sinh volume tại chỗ với SC 1–32, SB 12–64; chữ ký FAT giả bên trong bảng; tập tin phân mảnh; FSInfo không biết/lỗi thời; chữ ký tập tin sai). Bộ mẫu giảng viên: TH1 5/5 nội dung và đường dẫn.
+- Ảnh nhóm 12345: SC 16 → 8, SB 40 → 32, SF 1037 → 1024; khôi phục 5/5 tập tin vào `recovered/case1/`. Gói nhóm không có hash gốc; kiểm chứng FSInfo và chữ ký 5/5 khớp.
+- Đóng gói (Thành viên B): `recovered/case1..3/` (kèm `SHA256SUMS`) và `logs/case1..3.log.jsonl` được tạo bằng chính `recover.py` trên ba ảnh nhóm. Nhật ký mở ở chế độ ghi nối, nên xóa tệp nhật ký cũ trước khi chạy lại.
+
 ## Phần Thành viên C — TH2
 
 `BaiLam.case2()` đã nối với `case2.py`: chẩn đoán cluster đầu sai, tìm chuỗi mồ côi, ghép một-một theo độ dài/chữ ký/dấu kết thúc và lưu tập tin kèm nhật ký. Lõi `fat32.py` của A được dùng lại. Hàm chỉ sửa ánh xạ trong bộ nhớ, giữ nguyên ảnh đầu vào.

@@ -25,6 +25,7 @@ from fat32 import (
     doc_dot_dotdot,
     doc_fat,
     doc_thu_muc,
+    duyet_cay,
     trich_xuat_tat_ca,
 )
 
@@ -239,9 +240,172 @@ def _tim_sc(img, ts: ThamSo, log) -> int:
     return sc
 
 
+# ----------------------------------------------------------------------------- chẩn đoán BPB đang ghi
+def _giong_bang_thu_muc(buf: bytes) -> Tuple[bool, int]:
+    """Một vùng có giống bảng thư mục FAT32 không: các entry 32 byte có tên in được (hoặc E5)
+    và byte thuộc tính hợp lệ (0x0F = LFN, hoặc 2 bit cao bằng 0), dừng ở entry 0x00."""
+    so = 0
+    for i in range(0, len(buf) - 31, 32):
+        e = buf[i:i + 32]
+        if e[0] == 0x00:
+            break
+        attr = e[0x0B]
+        if attr == 0x0F:
+            so += 1
+            continue
+        if attr & 0xC0:
+            return False, so
+        ten = e[1:11] if e[0] == 0xE5 else e[0:11]
+        if not all(0x20 <= b < 0x7F for b in ten):
+            return False, so
+        so += 1
+    return so > 0, so
+
+
+def _chan_doan_bpb_ghi(img, ts: ThamSo, media: int, log) -> List[str]:
+    """Thử đọc volume theo đúng SC/SB/SF đang ghi để chứng minh chúng sai bằng byte.
+
+    Thứ tự: kiểm hình thức -> ràng buộc SF -> chữ ký FAT tại SB, SB + SF -> thư mục gốc theo RootClus.
+    Chỉ ghi nhật ký, không quyết định giá trị đúng. Trả về danh sách phép kiểm thất bại.
+    """
+    bps, that_bai = ts.bps, []
+
+    def ket(ten, dat, offset=None, gia_tri=None):
+        log.buoc(f"Chẩn đoán — {ten}: {'thỏa' if dat else 'KHÔNG thỏa'}", offset=offset, gia_tri=gia_tri)
+        if not dat:
+            that_bai.append(ten)
+
+    # (1) Kiểm hình thức: giá trị có đúng dạng không (đề cho biết giá trị sai vẫn hợp lệ hình thức)
+    ket("SC là luỹ thừa của 2 trong 1..128", ts.sc in SC_UNG_VIEN, 0x0D, ts.sc)
+    ket("SB lớn hơn sector FSInfo và Backup Boot Sector",
+        ts.sb > max(ts.fsinfo_sec, ts.bkboot_sec), 0x0E, ts.sb)
+    ket("SF > 0", ts.sf > 0, 0x24, ts.sf)
+    ss = ts.first_data_sector
+    ket("Vùng dữ liệu bắt đầu trước khi hết volume (SS < SV)", ss < ts.tot_sec,
+        gia_tri={"SS = SB + NF*SF": ss, "SV": ts.tot_sec})
+
+    # (2) Ràng buộc: bảng FAT phải đủ chỗ cho mọi cluster
+    if ts.sc > 0 and ss < ts.tot_sec:
+        n = ts.so_cluster
+        sf_min = -(-((n + 2) * 4) // bps)
+        ket("Ràng buộc SF >= ceil((n + 2) * 4 / bps)", ts.sf >= sf_min, 0x24,
+            {"n = (SV - SS) div SC": n, "SF_toi_thieu": sf_min, "SF_ghi": ts.sf})
+
+    # (3) Chữ ký bảng FAT tại vị trí BPB đang chỉ
+    for k in range(min(ts.nf, 2)):
+        off = (ts.sb + k * ts.sf) * bps
+        if off + 8 <= img.kich_thuoc:
+            ket(f"Chữ ký FAT[0]/FAT[1] ở đầu bảng FAT#{k} = (SB + {k}*SF) * bps",
+                _la_chu_ky_fat(img, off, media), off, img.doc(off, 8).hex(" "))
+        else:
+            ket(f"Bảng FAT#{k} nằm trong ảnh", False, off, "vượt kích thước ảnh")
+
+    # (4) Thư mục gốc theo RootClus (trường này còn đúng) nhưng tính bằng SB/SF/SC đang ghi
+    if ts.sc > 0 and ts.root_clus >= 2:
+        off = ts.off_cluster(ts.root_clus)
+        if off + bps <= img.kich_thuoc:
+            giong, so = _giong_bang_thu_muc(img.doc(off, bps))
+            ket(f"Cluster {ts.root_clus} (thư mục gốc) đọc theo BPB đang ghi là bảng thư mục", giong, off,
+                {"16_byte_dau": img.doc(off, 16).hex(" "), "so_entry_hop_le": so})
+        else:
+            ket(f"Thư mục gốc (cluster {ts.root_clus}) nằm trong ảnh", False, off, "vượt kích thước ảnh")
+
+    if that_bai:
+        log.quyet_dinh("Chẩn đoán: BPB đang ghi KHÔNG nhất quán với các cấu trúc trên đĩa "
+                       "(bản sao giống hệt nên cũng sai) -> không dùng SC/SB/SF đang ghi, suy lại từ cấu trúc khác",
+                       phep_kiem_that_bai=that_bai, SC_ghi=ts.sc, SB_ghi=ts.sb, SF_ghi=ts.sf)
+    else:
+        log.canh_bao("Chẩn đoán: BPB đang ghi không mâu thuẫn với phép kiểm nào; vẫn suy lại để đối chiếu")
+    return that_bai
+
+
+# ----------------------------------------------------------------------------- kiểm chứng độc lập
+CHU_KY_DUOI = {
+    "JPG": [b"\xff\xd8\xff"], "JPEG": [b"\xff\xd8\xff"],
+    "PNG": [b"\x89PNG\r\n\x1a\n"],
+    "PDF": [b"%PDF-"],
+}
+
+
+def _kiem_chung_fsinfo(img, ts: ThamSo, fat: List[int], log) -> None:
+    """(b) FSInfo: số cluster trống F (0x1E8) cộng số cluster đã dùng U trong bảng FAT phải bằng n.
+    Thử với mọi SC ứng viên để xem SC nào thỏa n = F + U (FSInfo chỉ là gợi ý, nên chỉ cảnh báo khi lệch)."""
+    off = ts.off_sector(ts.fsinfo_sec)
+    if ts.fsinfo_sec <= 0 or off + ts.bps > img.kich_thuoc:
+        log.buoc("Kiểm chứng (b) FSInfo: bỏ qua vì BPB_FSInfo không trỏ tới sector hợp lệ", gia_tri=ts.fsinfo_sec)
+        return
+    lead, struc, F = img.u32(off), img.u32(off + 0x1E4), img.u32(off + 0x1E8)
+    if lead != 0x41615252 or struc != 0x61417272:
+        log.buoc("Kiểm chứng (b) FSInfo: bỏ qua vì sai chữ ký RRaA/rrAa", offset=off,
+                 gia_tri={"0x000": f"{lead:#010x}", "0x1E4": f"{struc:#010x}"})
+        return
+    if F == 0xFFFFFFFF:
+        log.buoc("Kiểm chứng (b) FSInfo: bỏ qua vì số cluster trống = 0xFFFFFFFF (không biết)", offset=off + 0x1E8)
+        return
+    U = sum(1 for v in fat[2:] if v & FAT_MASK)
+    n = ts.so_cluster
+    thoa = []
+    for sc in SC_UNG_VIEN:
+        n_sc = replace(ts, sc=sc).so_cluster
+        if n_sc == F + U:
+            thoa.append(sc)
+    gia_tri = {"F (0x1E8)": F, "U (phan tu FAT khac 0)": U, "F + U": F + U, "n": n, "SC_thoa_n=F+U": thoa}
+    if F + U == n:
+        log.buoc(f"Kiểm chứng (b) FSInfo: n = F + U đúng với SC = {ts.sc}", offset=off + 0x1E8, gia_tri=gia_tri)
+    else:
+        log.canh_bao("Kiểm chứng (b) FSInfo: n khác F + U (FSInfo chỉ là gợi ý, có thể cũ)",
+                     offset=off + 0x1E8, gia_tri=gia_tri)
+
+
+def _kiem_chung_chu_ky_tap_tin(img, ts: ThamSo, fat: List[int], log) -> None:
+    """(d) Đầu cluster đầu của từng tập tin (theo SC/SB/SF đã suy ra) phải mang chữ ký đúng phần mở rộng."""
+    khop = sai = khong_xet = 0
+    for duong_dan, e in duyet_cay(img, ts, fat):
+        if e.kich_thuoc == 0:
+            continue
+        c = e.cluster_dau & FAT_MASK
+        if not ts.cluster_hop_le(c):
+            sai += 1
+            log.canh_bao("Kiểm chứng (d): cluster đầu ngoài vùng dữ liệu", duong_dan=duong_dan, cluster=c)
+            continue
+        off = ts.off_cluster(c)
+        dau = img.doc(off, min(16, e.kich_thuoc))
+        duoi = duong_dan.rsplit(".", 1)[-1].upper() if "." in duong_dan.rsplit("/", 1)[-1] else ""
+        if duoi in CHU_KY_DUOI:
+            dat = any(dau.startswith(m) for m in CHU_KY_DUOI[duoi])
+            mo_ta = "chữ ký " + duoi
+        elif duoi == "TXT":
+            mau = img.doc(off, min(64, e.kich_thuoc))
+            dat = all(b in (0x09, 0x0A, 0x0D) or 0x20 <= b < 0x7F or b >= 0x80 for b in mau)
+            mo_ta = "văn bản in được"
+        else:
+            khong_xet += 1
+            log.buoc(f"Kiểm chứng (d): {duong_dan} — không có chữ ký chuẩn để đối chiếu", offset=off)
+            continue
+        if dat:
+            khop += 1
+            log.buoc(f"Kiểm chứng (d): {duong_dan} — {mo_ta} khớp tại cluster {c}", offset=off,
+                     gia_tri=dau[:8].hex(" "))
+        else:
+            sai += 1
+            log.canh_bao(f"Kiểm chứng (d): {duong_dan} — {mo_ta} KHÔNG khớp tại cluster {c}",
+                         offset=off, gia_tri=dau[:8].hex(" "))
+    log.quyet_dinh("Kiểm chứng (d) chữ ký đầu tập tin", khop=khop, sai=sai, khong_xet=khong_xet)
+
+
+def _kiem_chung(img, ts: ThamSo, fat: List[int], log) -> None:
+    """Kiểm chứng độc lập sau khi suy ra SC/SB/SF. Chỉ ghi nhật ký; lỗi ở đây không làm dừng phục hồi."""
+    for ham in (_kiem_chung_fsinfo, _kiem_chung_chu_ky_tap_tin):
+        try:
+            ham(img, ts, fat, log)
+        except Exception as loi:  # kiểm chứng không được làm hỏng phần trích xuất
+            log.canh_bao(f"Không chạy được {ham.__name__}: {loi}")
+
+
 # ----------------------------------------------------------------------------- chương trình chính TH1
 def phuc_hoi_case1(img, out, log):
     ts_goc, media = _doc_bpb_tho(img, log)
+    _chan_doan_bpb_ghi(img, ts_goc, media, log)
 
     # SB, SF
     ung_vien = _tim_cac_sector_chu_ky(img, ts_goc, media, log)
@@ -274,5 +438,6 @@ def phuc_hoi_case1(img, out, log):
                    data_offset=f"{ts.data_offset:#x}", cluster_size=ts.cluster_size)
 
     fat = doc_fat(img, ts, k=0, log=log)
+    _kiem_chung(img, ts, fat, log)
     trich_xuat_tat_ca(img, ts, fat, out, log=log)
     return ts
