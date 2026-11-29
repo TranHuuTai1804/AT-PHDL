@@ -87,27 +87,25 @@ Ngày 28/11/2026, giải nén `12345/fat32/case3.img` từ `12345.rar` và chạ
 
 `ceil(408430 / 4096) = 100` cluster. Phần run đầu chiếm `65 * 4096 = 266240` byte; phần run sau lấy đúng 142.190 byte. Khe là các cluster 233 đến 253 (21 cluster), phù hợp phạm vi tìm kiếm. Chuỗi cuối cùng là `[168..232] + [254..288]`, đầy đủ từng cluster được ghi trong `run.jsonl`.
 
-![Short entry còn giữ tên, cluster đầu và size](../handoff/TH3_12345/hex/01_directory_entry.png)
+![Short entry còn giữ tên, cluster đầu và size](hex_th3/01_directory_entry.png)
 
-![Mục FAT đầu tiên bị xóa ở bản 0](../handoff/TH3_12345/hex/02_fat0_first.png)
+![Mục FAT đầu tiên bị xóa ở bản 0](hex_th3/02_fat0_first.png)
 
-![Mục FAT đầu tiên bị xóa ở bản 1](../handoff/TH3_12345/hex/03_fat1_first.png)
+![Mục FAT đầu tiên bị xóa ở bản 1](hex_th3/03_fat1_first.png)
 
-![SOI ở đầu run 1](../handoff/TH3_12345/hex/04_jpeg_soi.png)
+![SOI ở đầu run 1](hex_th3/04_jpeg_soi.png)
 
-![Đầu run 2 được ghép tiếp](../handoff/TH3_12345/hex/06_second_run_head.png)
+![Đầu run 2 được ghép tiếp](hex_th3/06_second_run_head.png)
 
-![EOI ở cuối kích thước JPEG](../handoff/TH3_12345/hex/07_jpeg_eoi.png)
+![EOI ở cuối kích thước JPEG](hex_th3/07_jpeg_eoi.png)
 
-Các hình hex được dựng trực tiếp từ byte của ảnh nguồn bằng `AnhDia.hexdump`, không phải ảnh chụp thao tác hex editor. Có kèm bản `.txt` và `hex_details.json` để kiểm tra độc lập; khi trình bày cần giữ nguyên mô tả nguồn minh chứng.
+Các hình hex được dựng trực tiếp từ byte của ảnh nguồn bằng `AnhDia.hexdump`, không phải ảnh chụp thao tác hex editor. Có kèm bản `.txt` trong `docs/hex_th3/` để kiểm tra độc lập; khi trình bày cần giữ nguyên mô tả nguồn minh chứng.
 
 SHA-256 JPEG phục hồi: `20274d2f59f566d0ff85a1d4aee43d97c2c8b2be36917fc436f901d61b3512b4`.
 
 SHA-256 ảnh nguồn trước/sau đều là `da300824c768c114d28f95eaf4a9716ab18700fcd4bc7b819fd19e6bfe16338b`.
 
 **Giới hạn kiểm chứng:** gói `12345.rar` chỉ chứa ba ảnh đĩa, không có JSON đáp án hoặc hash gốc. Vì vậy chỉ kết luận thuật toán tìm được nghiệm duy nhất và JPEG giải mã được, chưa xác nhận hash khớp bản gốc của nhóm. Bộ mẫu chính thức đã xác nhận hash khớp. Chưa có ảnh ẩn để kiểm chứng.
-
-Bộ bàn giao ở `handoff/TH3_12345/`: code phần D, kết quả phục hồi, `SHA256SUMS`, nhật ký, tổng kết kiểm chứng và hình hex. Ảnh nguồn 512 MiB giữ ở `test_group_th3_20261128/12345/fat32/case3.img`, không đưa vào bộ bàn giao nhẹ.
 
 ## 5. Hạn chế
 

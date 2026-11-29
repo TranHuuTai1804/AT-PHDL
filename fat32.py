@@ -2,7 +2,7 @@
 
 Chỉ sử dụng thư viện chuẩn của Python và khung chương trình (binio, tienich).
 Mọi hàm đọc dữ liệu đều đi qua đối tượng ThamSo (không tự đọc cứng lại BPB),
-nhằm tái sử dụng trực tiếp cho --info, TH1, TH2, TH3 và phần mở rộng.
+nhằm tái sử dụng trực tiếp cho --info, TH1, TH2 và TH3.
 """
 from dataclasses import dataclass
 import struct
@@ -29,9 +29,6 @@ NTRES_LOWER_BASE = 0x08
 NTRES_LOWER_EXT = 0x10
 
 BOOT_SIGNATURE = 0xAA55
-
-# Tập ký tự bị cấm trong tên ngắn 8.3 theo đặc tả FAT
-_SHORT_FORBIDDEN = set(b'"*+,./:;<=>?[\\]|')
 
 
 def la_eoc(gia_tri: int) -> bool:
@@ -323,7 +320,7 @@ def doc_dot_dotdot(img, offset_cluster: int) -> Optional[Tuple[int, int]]:
     """Kiểm tra 2 entry đầu tại `offset_cluster` có phải `.` và `..` của thư mục con không.
 
     Trả về `(cluster_dot, cluster_dotdot)` nếu khớp, ngược lại trả về `None`.
-    Hữu ích cho TH1 (tìm thư mục con DATA) và phần mở rộng `ext-root`.
+    Hữu ích cho TH1 (tìm thư mục con DATA).
     """
     if offset_cluster < 0 or offset_cluster + 64 > img.kich_thuoc:
         return None
@@ -559,126 +556,6 @@ def trich_xuat_tat_ca(img, ts: ThamSo, fat: List[int], out, log=None) -> List[Tu
                 gia_tri={"bytes_written": len(data)},
             )
     return danh_sach
-
-
-def kiem_tra_ung_vien_root(img, ts: ThamSo, fat: List[int], clus_ung_vien: int, tap_dau_chuoi: Set[int]) -> Tuple[bool, int, str]:
-    """Đánh giá một cluster đầu chuỗi có phải thư mục gốc (Root Directory) của FAT32 không.
-
-    Trả về `(hop_le, diem, ly_do)` phục vụ chẩn đoán và khôi phục `ext-root` (BPB_RootClus).
-    """
-    if not ts.cluster_hop_le(clus_ung_vien):
-        return False, -1, "ngoài phạm vi cluster hợp lệ"
-
-    cac_clus = chuoi(fat, clus_ung_vien)
-    if not cac_clus:
-        return False, -1, "chuỗi FAT rỗng"
-
-    off_dau = ts.off_cluster(cac_clus[0])
-    # Thư mục gốc KHÔNG được bắt đầu bằng entry `.` và `..` (đặc trưng của thư mục con)
-    if doc_dot_dotdot(img, off_dau) is not None:
-        return False, -1, "bắt đầu bằng entry '.' và '..' (là thư mục con, không phải thư mục gốc)"
-
-    cs = ts.cluster_size
-    diem = 0
-    so_entry_thuc = 0
-    so_thu_muc_con_goc = 0
-    so_tap_tin_khop = 0
-    da_gap_ket_thuc = False
-
-    for c in cac_clus:
-        off_c = ts.off_cluster(c)
-        if off_c + cs > img.kich_thuoc:
-            return False, -1, "vượt kích thước ảnh đĩa"
-        buf = img.doc(off_c, cs)
-
-        for pos in range(0, cs, 32):
-            raw = buf[pos:pos + 32]
-            b0 = raw[0]
-
-            if b0 == 0x00:
-                da_gap_ket_thuc = True
-                if not any(buf[pos:]):
-                    diem += 5
-                break
-
-            if b0 == 0xE5:
-                continue
-
-            attr = raw[0x0B]
-            # Kiểm tra cấu trúc entry LFN
-            if (attr & ATTR_LONG_NAME_MASK) == ATTR_LONG_NAME:
-                seq = b0 & 0x3F
-                fst_lo = struct.unpack_from("<H", raw, 0x1A)[0]
-                if raw[0x0C] != 0 or fst_lo != 0 or not (1 <= seq <= 20):
-                    return False, -1, "entry LFN sai cấu trúc"
-                continue
-
-            # Hai bit cao của DIR_Attr trong short entry FAT32 được dự trữ = 0
-            if (attr & 0xC0) != 0:
-                return False, -1, f"DIR_Attr={attr:#04x} có bit cao dự trữ khác 0"
-
-            # Kiểm tra 11 byte tên ngắn chứa ký tự hợp lệ
-            ten_11 = raw[0:11]
-            for idx, ch in enumerate(ten_11):
-                if idx == 0 and ch == 0x05:
-                    continue
-                if ch < 0x20 or ch in _SHORT_FORBIDDEN:
-                    return False, -1, "DIR_Name chứa byte không hợp lệ cho tên ngắn 8.3"
-
-            hi = struct.unpack_from("<H", raw, 0x14)[0]
-            lo = struct.unpack_from("<H", raw, 0x1A)[0]
-            fclus = ((hi << 16) | lo) & FAT_MASK
-            fsize = struct.unpack_from("<I", raw, 0x1C)[0]
-
-            # Nhãn volume (Volume Label)
-            if attr & ATTR_VOLUME_ID:
-                if (attr & ATTR_DIRECTORY) != 0 or fclus != 0 or fsize != 0:
-                    return False, -1, "entry Volume Label có cluster/size khác 0"
-                diem += 10
-                continue
-
-            if ten_11 in (b".          ", b"..         "):
-                return False, -1, "chứa entry '.' hoặc '..' bên trong thư mục gốc"
-
-            so_entry_thuc += 1
-            if attr & ATTR_DIRECTORY:
-                if fsize != 0 or fclus not in tap_dau_chuoi or not ts.cluster_hop_le(fclus):
-                    return False, -1, "entry thư mục con có size != 0 hoặc cluster đầu không hợp lệ"
-                dot_info = doc_dot_dotdot(img, ts.off_cluster(fclus))
-                if dot_info is None:
-                    return False, -1, "thư mục con không bắt đầu bằng '.' và '..'"
-                c_dot, c_dotdot = dot_info
-                # Theo chuẩn Microsoft FAT32: thư mục con trực tiếp của gốc có '.' = fclus và '..' = 0
-                if c_dot != fclus or c_dotdot != 0:
-                    return False, -1, f"thư mục con có '.'={c_dot}, '..'={c_dotdot} (không trỏ về gốc)"
-                so_thu_muc_con_goc += 1
-                diem += 50
-            else:
-                if fsize == 0:
-                    if fclus != 0:
-                        return False, -1, "tập tin rỗng nhưng cluster đầu khác 0"
-                    so_tap_tin_khop += 1
-                    diem += 15
-                else:
-                    if fclus not in tap_dau_chuoi or not ts.cluster_hop_le(fclus):
-                        return False, -1, "tập tin trỏ tới cluster không phải đầu chuỗi hợp lệ"
-                    so_clus_can = (fsize + cs - 1) // cs
-                    if len(chuoi(fat, fclus)) != so_clus_can:
-                        return False, -1, "độ dài chuỗi FAT của tập tin không khớp kích thước"
-                    so_tap_tin_khop += 1
-                    diem += 25
-
-        if da_gap_ket_thuc:
-            break
-
-    if so_entry_thuc == 0:
-        return False, -1, "không chứa tập tin hay thư mục con nào"
-
-    ly_do = (
-        f"cấu trúc bảng thư mục hợp lệ, không có '.'/'..', "
-        f"gồm {so_thu_muc_con_goc} thư mục con trực tiếp (có '..'=0) và {so_tap_tin_khop} tập tin khớp chuỗi FAT"
-    )
-    return True, diem, ly_do
 
 
 def tim_cac_dau_chuoi(fat: List[int]) -> List[int]:
