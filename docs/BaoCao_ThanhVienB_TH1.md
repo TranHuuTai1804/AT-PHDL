@@ -17,11 +17,21 @@ Theo đề, ba trường được ghi giá trị sai nhưng hợp lệ về hìn
 | `BPB_FATSz32` (SF) | 0x24 (36) | 0xC24 (3108) | `0D 04 00 00` | 1037 | **1024** | `00 04 00 00` |
 
 ```text
-# Sector 0 (offset 0x000)                         # Sector 6 = bản sao (offset 0xC00 = 6 × 512)
-00000000  EB 58 90 6D 6B 66 73 2E 66 61 74 00 02 10 28 00   00000C00  ... giống hệt từng byte ...
-00000010  02 00 00 00 00 F8 00 00 3F 00 20 00 00 00 00 00   (0x0D = 10, 0x0E = 28 00)
-00000020  FC FF 0F 00 0D 04 00 00 00 00 00 00 02 00 00 00   (0x20 SV = 1 048 572, 0x24 SF = 0x40D, 0x2C RootClus = 2)
+# Sector 0 — offset 0x000
+00000000  EB 58 90 6D 6B 66 73 2E 66 61 74 00 02 10 28 00  .X.mkfs.fat...(.
+00000010  02 00 00 00 00 F8 00 00 3F 00 20 00 00 00 00 00  ........?. .....
+00000020  FC FF 0F 00 0D 04 00 00 00 00 00 00 02 00 00 00  ................
+00000030  01 00 06 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+000001F0  00 00 00 00 00 00 00 00 00 00 00 00 00 00 55 AA  ..............U.
+
+# Sector 6 (bản sao) — offset 0xC00 = 6 × 512
+00000C00  EB 58 90 6D 6B 66 73 2E 66 61 74 00 02 10 28 00  .X.mkfs.fat...(.
+00000C10  02 00 00 00 00 F8 00 00 3F 00 20 00 00 00 00 00  ........?. .....
+00000C20  FC FF 0F 00 0D 04 00 00 00 00 00 00 02 00 00 00  ................
+00000C30  01 00 06 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
 ```
+
+Đọc từ hexdump: `0x0D` = `10` → SC = 16; `0x0E–0x0F` = `28 00` → SB = 40; `0x24–0x27` = `0D 04 00 00` → SF = 1 037. Các trường còn đúng: `0x0B–0x0C` = `00 02` (bps 512), `0x10` = `02` (NF), `0x15` = `F8` (media), `0x20–0x23` = `FC FF 0F 00` (SV = 1 048 572), `0x2C–0x2F` = `02 00 00 00` (RootClus), `0x30` = `01 00` (FSInfo), `0x32` = `06 00` (bản sao). Toàn bộ 512 byte của sector 6 giống hệt sector 0, nên bản sao không giúp sửa được.
 
 Các trường còn lại dùng được: bps = 512 (0x0B), NF = 2 (0x10), media = 0xF8 (0x15), SV = 1 048 572 (0x20), RootClus = 2 (0x2C), FSInfo = 1 (0x30), bản sao = 6 (0x32) [L2–L11].
 
@@ -37,6 +47,15 @@ Các trường còn lại dùng được: bps = 512 (0x0B), NF = 2 (0x10), media
 | Chữ ký bảng FAT tại FAT#0 = 40 × 512 = **0x5000** | `00 00 00 00 …` → **không phải bảng FAT** | [L19] |
 | Chữ ký tại FAT#1 = (40 + 1037) × 512 = **0x86A00** | `00 00 00 00 …` → **không phải bảng FAT** | [L20] |
 | Thư mục gốc (cluster 2) tại SS = 40 + 2 × 1037 = 2 114 → **0x108400** | `4F 3E EA DE C0 3C …`, không entry hợp lệ nào → **không phải bảng thư mục** | [L21] |
+
+```text
+# FAT#0 theo BPB đang ghi: 40 × 512 = 0x5000
+00005000  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+# FAT#1 theo BPB đang ghi: (40 + 1037) × 512 = 0x86A00
+00086A00  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+# Thư mục gốc theo BPB đang ghi: SS = 2 114 → 2 114 × 512 = 0x108400
+00108400  4F 3E EA DE C0 3C F0 4E 65 78 D7 B9 54 11 09 33  O>...<.Nex..T..3
+```
 
 Kết luận [L22]: BPB đang ghi không nhất quán với dữ liệu trên đĩa, nên không dùng SC/SB/SF đang ghi mà suy lại từ các cấu trúc khác. Ba phép kiểm hình thức đều thỏa cho thấy không thể phát hiện lỗi nếu chỉ nhìn Boot Sector; phải đối chiếu với vùng FAT và vùng dữ liệu.
 
@@ -61,9 +80,13 @@ SC, SB, SF chỉ quyết định **vị trí** của các vùng (FAT_k = SB + k 
 Quét **đầu từng sector** (bước 512 byte, bỏ sector 0, 1, 6, 7) tìm mẫu `F8 FF FF` rồi kiểm đủ chữ ký 8 byte. Ảnh nhóm cho đúng 2 vị trí: sector 32 (0x4000) và 1056 (0x84000) [L23]. Mẫu `F8 FF FF 0F` cũng xuất hiện **bên trong** bảng (FAT[2] của thư mục gốc ở 0x4008), nên chỉ xét đầu sector và luôn kiểm bằng phép so bảng: với cặp (32, 1056), SF = 1056 − 32 = 1024, và 1024 × 512 = 524 288 byte của hai bảng giống hệt nhau [L24]. Kết luận SB = 32 [L25], SF = 1024 [L26].
 
 ```text
-# FAT#0 thật (32 × 512 = 0x4000)        # FAT#1 thật ((32 + 1024) × 512 = 0x84000)
-00004000  F8 FF FF 0F FF FF FF 0F ...    00084000  F8 FF FF 0F FF FF FF 0F ...
+# FAT#0 thật: 32 × 512 = 0x4000
+00004000  F8 FF FF 0F FF FF FF 0F F8 FF FF 0F FF FF FF 0F  ................
+# FAT#1 thật: (32 + 1024) × 512 = 0x84000
+00084000  F8 FF FF 0F FF FF FF 0F F8 FF FF 0F FF FF FF 0F  ................
 ```
+
+FAT[0] = `F8 FF FF 0F` (= 0x0FFFFF00 | 0xF8), FAT[1] = `FF FF FF 0F` (EOC). Byte `0x4008–0x400B` = `F8 FF FF 0F` là FAT[2] (EOC của thư mục gốc), trùng mẫu chữ ký nhưng không nằm ở đầu sector, nên bị bỏ qua.
 
 ### 3.2. SC
 
@@ -77,12 +100,16 @@ Với SB, SF đã biết thì SS = 32 + 2 × 1024 = 2 080 → vùng dữ liệu 
 | 32, 64, 128 | −100 | Cluster 3 rơi vào 0x108000 / 0x10C000 / 0x114000, không có `.` |
 
 ```text
-# DATA, cluster 3 khi SC = 8 (0x105000)
-00105000  2E 20 20 20 20 20 20 20 20 20 20 10 ... 1A: 03 00     ".", thuộc tính 0x10, cluster 3
-00105020  2E 2E 20 20 20 20 20 20 20 20 20 10 ... 1A: 00 00     "..", cluster 0 = thư mục gốc
+# DATA, cluster 3 khi SC = 8: 0x104000 + (3 − 2) × 4096 = 0x105000
+00105000  2E 20 20 20 20 20 20 20 20 20 20 10 00 00 F3 B4  .          .....
+00105010  72 5D 72 5D 00 00 F3 B4 72 5D 03 00 00 00 00 00  r]r]....r]......
+00105020  2E 2E 20 20 20 20 20 20 20 20 20 10 00 00 F3 B4  ..         .....
+00105030  72 5D 72 5D 00 00 F3 B4 72 5D 00 00 00 00 00 00  r]r]....r]......
 ```
 
-Đối chiếu độ dài chuỗi với cluster 4 096 byte (lõi A in runs [L49–L53]): S19.JPG 126 865 B → ⌈126 865 / 4 096⌉ = 31 cluster, run [4, 31]; V07.PNG 247 602 B → 61, [35, 61]; K71.PDF 171 748 B → 42, [96, 42]; U94.TXT 153 B → 1, [138, 1]; Q65.JPG 293 248 B → 72, [139, 72]. Chọn SC = 8 [L35]. Kiểm tra chéo: n = 130 811, SF tối thiểu 1 022 ≤ 1 024 [L36]. Tổng kết sai/đúng: SC 16 → 8, SB 40 → 32, SF 1037 → 1024 [L37].
+Entry `.` (0x105000): tên `2E 20…`, thuộc tính `0x10` (thư mục) tại `0x10500B`, HI = `00 00` tại `0x105014`, LO = `03 00` tại `0x10501A` → cluster 3, đúng là chính nó. Entry `..` (0x105020): LO = `00 00` tại `0x10503A` → cluster 0, tức thư mục gốc.
+
+Đối chiếu độ dài chuỗi với cluster 4 096 byte (lõi `fat32.py` in runs [L49–L53]): S19.JPG 126 865 B → ⌈126 865 / 4 096⌉ = 31 cluster, run [4, 31]; V07.PNG 247 602 B → 61, [35, 61]; K71.PDF 171 748 B → 42, [96, 42]; U94.TXT 153 B → 1, [138, 1]; Q65.JPG 293 248 B → 72, [139, 72]. Chọn SC = 8 [L35]. Kiểm tra chéo: n = 130 811, SF tối thiểu 1 022 ≤ 1 024 [L36]. Tổng kết sai/đúng: SC 16 → 8, SB 40 → 32, SF 1037 → 1024 [L37].
 
 *Cách khác (tương đương):* có thể tính thẳng SC = (s − SS) / (N − 2) từ sector s chứa entry `.` có số cluster N. Nhóm chọn thử mọi giá trị để nhật ký ghi rõ lý do loại từng ứng viên.
 
@@ -90,6 +117,17 @@ Với SB, SF đã biết thì SS = 32 + 2 × 1024 = 2 080 → vùng dữ liệu 
 
 * **FSInfo** [L39]: F = `2A FE 01 00` = 130 602 (0x3E8), U = 209 phần tử FAT khác 0, F + U = 130 811 = n. Trong 8 giá trị SC, **chỉ SC = 8** cho n = F + U. Đây là bằng chứng thứ hai cho SC, độc lập với bảng thư mục.
 * **Chữ ký tập tin** [L40–L45]: cluster đầu của 5 tập tin (tính bằng tham số đã suy ra) đều khớp loại: S19.JPG 0x106000 `FF D8 FF`, V07.PNG 0x125000 `89 50 4E 47`, K71.PDF 0x162000 `%PDF-`, U94.TXT 0x18C000 văn bản, Q65.JPG 0x18D000 `FF D8 FF`.
+
+```text
+# FSInfo: sector 1, offset 0x200; FSI_Free_Count tại 0x3E8
+000003E0  00 00 00 00 72 72 41 61 2A FE 01 00 D2 00 00 00  ....rrAa*.......
+# Đầu cluster đầu của 5 tập tin (0x104000 + (N − 2) × 4096)
+00106000  FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01  ......JFIF......   S19.JPG, N = 4
+00125000  89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52  .PNG........IHDR   V07.PNG, N = 35
+00162000  25 50 44 46 2D 31 2E 34 0A 25 E2 E3 CF D3 0A 31  %PDF-1.4.%.....1   K71.PDF, N = 96
+0018C000  47 68 69 20 63 68 75 3A 20 6B 69 65 6D 20 74 72  Ghi chu: kiem tr   U94.TXT, N = 138
+0018D000  FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01  ......JFIF......   Q65.JPG, N = 139
+```
 
 Kiểm chứng chỉ ghi cảnh báo khi lệch (FSInfo chỉ là gợi ý), không làm dừng phục hồi.
 
@@ -106,7 +144,7 @@ với mỗi SC ∈ {1, 2, 4, …, 128}:
     duyệt thư mục từ RootClus: kiểm '.'/'..' của thư mục con, độ dài chuỗi của tập tin → điểm
 SC ← điểm cao nhất (hòa thì chọn nhỏ nhất và cảnh báo)
 kiểm chéo ràng buộc SF; kiểm chứng FSInfo (n = F + U) và chữ ký đầu tập tin
-đọc FAT, trích xuất mọi tập tin bằng lõi A (cắt đúng size, giữ đường dẫn)
+đọc FAT, trích xuất mọi tập tin bằng lõi `fat32.py` (cắt đúng size, giữ đường dẫn)
 ```
 
 Chương trình chỉ đọc ảnh đầu vào, không cố định offset hay giá trị nào của ảnh mẫu/ảnh nhóm.
@@ -123,4 +161,4 @@ Chương trình chỉ đọc ảnh đầu vào, không cố định offset hay g
 * Chấm điểm SC dựa vào thư mục con có `.`/`..` và tập tin lớn hơn một cluster. Volume chỉ có tập tin rất nhỏ và không có thư mục con có thể hòa điểm (chương trình chọn SC nhỏ nhất và ghi cảnh báo); khi đó phép FSInfo vẫn phân biệt được nếu FSInfo còn hợp lệ.
 * Giả định bps (0x0B), NF (0x10), media (0x15), SV (0x20), RootClus (0x2C) còn đúng, đúng như đề.
 * Quét chữ ký đọc toàn bộ ảnh theo bước 512 byte (chỉ đọc đầu sector); với ảnh 512 MiB mất khoảng 1–13 giây tùy máy, dưới giới hạn 10 phút.
-* Không cài `--repair` (thang điểm không có dòng riêng; chờ giảng viên xác nhận).
+* Nhóm không cài `--repair`.

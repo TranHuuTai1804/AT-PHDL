@@ -1,4 +1,6 @@
-# Tình huống 3 - Phục hồi JPEG có chuỗi FAT bị xóa
+# Chương TH3 — Sai chuỗi vị trí: ghép hai mảnh JPEG
+
+**Phụ trách:** Thành viên D — Phạm Tài Phúc (22120279). **Mã nguồn:** `case3.py`, `jpeg.py`, gọi từ `BaiLam.case3()`.
 
 ## 1. Phạm vi và chẩn đoán
 
@@ -10,14 +12,14 @@ Chương trình yêu cầu đúng một JPEG mục tiêu. Chuỗi thư mục và
 
 ## 2. Cơ sở lý thuyết
 
-Với `B = BPB_BytsPerSec`, `S = BPB_SecPerClus`, `R = BPB_RsvdSecCnt`, `F = BPB_FATSz32`, `N = BPB_NumFATs`:
+Dùng ký hiệu của chương cấu trúc (bps = `BPB_BytsPerSec`, SC, SB, NF, SF):
 
 ```text
-C = B * S
-data_offset = (R + N * F) * B
-offset(cluster c) = data_offset + (c - 2) * C
-offset(FAT k, entry c) = (R + k * F) * B + 4 * c
-n = ceil(file_size / C)
+C = bps × SC                                 (kích thước cluster)
+DataOffset = (SB + NF × SF) × bps
+offset(cluster c) = DataOffset + (c − 2) × C
+offset(FAT k, mục c) = (SB + k × SF) × bps + 4c
+n = ceil(file_size / C)                     (số cluster của tập tin)
 ```
 
 `n - 1` cluster nằm sau cluster đầu, nhưng độ dài toàn run đầu chưa biết. Với cluster đầu `a`, thử độ dài run đầu `p` từ 1 đến `n - 1`. Gọi `g` là số cluster bỏ qua giữa hai run, thử `1 <= g <= 64`. Run thứ hai bắt đầu tại `b = a + p + g`, dài `n - p` cluster.
@@ -58,7 +60,7 @@ ghi quyết định với runs, chuỗi cluster, offset, SHA-256
 xuất các tệp theo đường dẫn gốc
 ```
 
-Chi phí tìm kiếm tối đa `64 * (n - 1)` cặp. Chỉ ứng viên vượt qua kiểm tra vùng cấp phát và EOI mới được giải mã entropy. Chương trình giới hạn ngân sách tìm kiếm 570 giây; thời gian thực tế trên ảnh nhóm cần được ghi bằng lần chạy thật.
+Chi phí tìm kiếm tối đa `64 * (n - 1)` cặp. Chỉ ứng viên vượt qua kiểm tra vùng cấp phát và EOI mới được giải mã entropy. Chương trình giới hạn thời gian tìm kiếm ở 570 giây, dưới mức 10 phút của đề; thời gian thực tế trên ảnh nhóm nêu ở mục 4.
 
 ## 4. Minh chứng và kiểm thử
 
@@ -66,11 +68,11 @@ Kiểm thử tự động sử dụng JPEG thật đã tạo sẵn: ảnh màu, 
 
 Chạy `python -m unittest discover -s tests -v`. Fixture được tạo bằng Pillow ngoài chương trình; mã phục hồi và kiểm thử không cần thư viện này. Không dùng thư viện phân tích filesystem hay công cụ ngoài trong phục hồi.
 
-Đã chạy trên `Sample_Image/mau/fat32/case3.img` chính thức ngày 28/11/2026. JPEG mục tiêu `DATA/K09.JPG`, 288.105 byte, phục hồi SHA-256 `cd4338a110fd03af012a612fc64514e435dddfe2f492a7b40bbd3bb61872a917`, khớp đáp án. Hai run `[[172, 33], [226, 38]]` khớp `dap_an.fragments`; thời gian 28,169 giây. Toàn bộ 5 tệp xuất ra đúng hash, ảnh nguồn không đổi; Pillow giải mã JPEG thành pixel 661 x 661 thành công. Nhật ký, tệp phục hồi và tổng kết ở `test_teacher_th3_20261128/` (Git bỏ qua).
+Trên ảnh mẫu `mau/fat32/case3.img` của giảng viên: JPEG mục tiêu `DATA/K09.JPG`, 288.105 byte, phục hồi SHA-256 `cd4338a110fd03af012a612fc64514e435dddfe2f492a7b40bbd3bb61872a917`, khớp đáp án. Hai run `[[172, 33], [226, 38]]` khớp đáp án; thời gian 28,169 giây. Toàn bộ 5 tệp xuất ra đúng hash, ảnh nguồn không đổi; Pillow (chỉ dùng ngoài chương trình để kiểm chứng) giải mã được ảnh 661 × 661.
 
 ### Kết quả trên ảnh nhóm 12345
 
-Ngày 28/11/2026, giải nén `12345/fat32/case3.img` từ `12345.rar` và chạy nguyên CLI phục hồi. Chương trình chọn duy nhất JPEG `DATA/T01.JPG`, 408.430 byte, hoàn tất trong **74,241 giây**, mã thoát 0. JPEG phục hồi được Pillow giải mã thành pixel 791 x 791 (Pillow chỉ dùng để kiểm chứng bên ngoài chương trình).
+Chạy `recover.py --case 3` trên `12345/fat32/case3.img`, chương trình xác định duy nhất JPEG mục tiêu `DATA/T01.JPG`, 408.430 byte, hoàn tất trong khoảng 75–160 giây tùy máy (160 giây ở lần chạy ghi nhật ký `[L118]`), mã thoát 0. JPEG phục hồi được Pillow giải mã thành ảnh 791 × 791 (Pillow chỉ dùng để kiểm chứng bên ngoài chương trình).
 
 | Trường / minh chứng | Offset trong ảnh | Giá trị |
 | --- | --- | --- |
@@ -85,7 +87,7 @@ Ngày 28/11/2026, giải nén `12345/fat32/case3.img` từ `12345.rar` và chạ
 | Run 2 | `0x200000` | Cluster 254 đến 288, 35 cluster |
 | EOI JPEG | `0x222B6C` | `FF D9` |
 
-`ceil(408430 / 4096) = 100` cluster. Phần run đầu chiếm `65 * 4096 = 266240` byte; phần run sau lấy đúng 142.190 byte. Khe là các cluster 233 đến 253 (21 cluster), phù hợp phạm vi tìm kiếm. Chuỗi cuối cùng là `[168..232] + [254..288]`, đầy đủ từng cluster được ghi trong `run.jsonl`.
+`ceil(408430 / 4096) = 100` cluster. Phần run đầu chiếm `65 * 4096 = 266240` byte; phần run sau lấy đúng 142.190 byte. Khe là các cluster 233 đến 253 (21 cluster), phù hợp phạm vi tìm kiếm. Chuỗi cuối cùng là `[168..232] + [254..288]`, danh sách từng cluster được ghi trong `logs/case3.log.jsonl`.
 
 ![Short entry còn giữ tên, cluster đầu và size](hex_th3/01_directory_entry.png)
 
@@ -95,22 +97,24 @@ Ngày 28/11/2026, giải nén `12345/fat32/case3.img` từ `12345.rar` và chạ
 
 ![SOI ở đầu run 1](hex_th3/04_jpeg_soi.png)
 
+![Cuối run 1, trước khe](hex_th3/05_first_run_tail.png)
+
 ![Đầu run 2 được ghép tiếp](hex_th3/06_second_run_head.png)
 
 ![EOI ở cuối kích thước JPEG](hex_th3/07_jpeg_eoi.png)
 
-Các hình hex được dựng trực tiếp từ byte của ảnh nguồn bằng `AnhDia.hexdump`, không phải ảnh chụp thao tác hex editor. Có kèm bản `.txt` trong `docs/hex_th3/` để kiểm tra độc lập; khi trình bày cần giữ nguyên mô tả nguồn minh chứng.
+Các hình hex được dựng trực tiếp từ byte của ảnh nguồn bằng `AnhDia.hexdump` (không phải ảnh chụp màn hình hex editor); bản văn bản tương ứng ở `docs/hex_th3/*.txt`.
 
 SHA-256 JPEG phục hồi: `20274d2f59f566d0ff85a1d4aee43d97c2c8b2be36917fc436f901d61b3512b4`.
 
 SHA-256 ảnh nguồn trước/sau đều là `da300824c768c114d28f95eaf4a9716ab18700fcd4bc7b819fd19e6bfe16338b`.
 
-**Giới hạn kiểm chứng:** gói `12345.rar` chỉ chứa ba ảnh đĩa, không có JSON đáp án hoặc hash gốc. Vì vậy chỉ kết luận thuật toán tìm được nghiệm duy nhất và JPEG giải mã được, chưa xác nhận hash khớp bản gốc của nhóm. Bộ mẫu chính thức đã xác nhận hash khớp. Chưa có ảnh ẩn để kiểm chứng.
+**Giới hạn kiểm chứng:** gói ảnh nhóm chỉ chứa ba ảnh đĩa, không có JSON đáp án hoặc hash gốc. Vì vậy chỉ kết luận thuật toán tìm được nghiệm duy nhất và JPEG giải mã được, chưa xác nhận hash khớp bản gốc của nhóm. Bộ mẫu chính thức đã xác nhận hash khớp. Chưa có ảnh ẩn để kiểm chứng.
 
 ## 5. Hạn chế
 
 - Không hỗ trợ progressive, arithmetic, lossless JPEG hoặc nhiều hơn hai run; marker ngoài phạm vi gây lỗi rõ ràng.
 - Không hỗ trợ mất cluster đầu/kích thước hay dữ liệu đã bị ghi đè; đó là kiểu hỏng khác.
-- Giải mã entropy hợp lệ không chứng minh tuyệt đối nội dung gốc. Nếu nhiều cách ghép hợp lệ, chương trình từ chối; xác nhận cuối cùng theo đề là SHA-256 khớp bản gốc.
-- Không sửa FAT trên ảnh đầu vào và không cài `--repair` cho TH3. Việc trích xuất độc lập không cần ghi lại thông tin cấp phát.
-- Không khẳng định kết quả trên ảnh giảng viên/ảnh ẩn cho đến khi có lần chạy và bằng chứng tương ứng.
+- Giải mã entropy hợp lệ không chứng minh chắc chắn nội dung gốc. Nếu nhiều cách ghép hợp lệ, chương trình từ chối; xác nhận cuối cùng theo đề là SHA-256 khớp bản gốc.
+- Không sửa FAT trên ảnh đầu vào; nhóm không cài `--repair`.
+- Chưa kiểm chứng trên bộ ảnh ẩn.

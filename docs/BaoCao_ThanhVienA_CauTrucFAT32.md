@@ -2,7 +2,7 @@
 
 **Phụ trách:** Thành viên A — Cao Nguyễn Phúc Đạt (23120029).  
 **Mã nguồn:** `fat32.py` (lõi giải mã dùng chung cho toàn nhóm) và `BaiLam.info()` trong `bai_lam.py`.  
-**Nguồn minh chứng:** Do gói ảnh nhóm `12345.rar` chỉ gồm ba ảnh đã làm hỏng (`case1.img`, `case2.img`, `case3.img`) và không chứa ảnh sạch nguyên vẹn, các minh chứng giải mã cấu trúc chuẩn và nhật ký `--info` (`[L1]–[L21]`) dưới đây được thực hiện trên ảnh sạch chuẩn `mau/fat32/clean.img` do giảng viên cấp. Toàn bộ thông số nền của volume (`BytsPerSec = 512`, `SC = 8`, `SB = 32`, `NF = 2`, `SF = 1024`, `SV = 1048572`, `FAT0 = 0x4000`, `DataOffset = 0x104000`) trên `clean.img` trùng khớp hoàn toàn với thông số gốc của bộ ảnh nhóm `12345`.
+**Nguồn minh chứng:** Bộ ảnh nhóm 12345 chỉ gồm ba ảnh đã bị làm hỏng, không có ảnh nguyên vẹn. Vì vậy minh chứng hex và nhật ký `--info` (`[L1]–[L21]`) trong chương này được lấy trên ảnh mẫu nguyên vẹn `mau/fat32/clean.img` của giảng viên. Thông số volume của `clean.img` (`BytsPerSec = 512`, `SC = 8`, `SB = 32`, `NF = 2`, `SF = 1024`, `SV = 1048572`, `FAT0 = 0x4000`, `DataOffset = 0x104000`) trùng với thông số đúng của ba ảnh nhóm.
 
 ---
 
@@ -44,7 +44,6 @@ $$\text{Offset}(\text{Cluster } N) = \text{DataOffset} + (N - 2) \cdot \text{Clu
 
 $$\text{TotalClusters} = \left\lfloor \frac{SV - \text{FirstDataSector}}{SC} \right\rfloor, \qquad \text{MaxCluster} = \text{TotalClusters} + 1$$
 
-> [!IMPORTANT]
 > **Cơ sở lý thuyết đánh số từ Cluster 2 và ràng buộc kích thước bảng FAT:**
 > Hai mục đầu bảng FAT (`FAT[0]` và `FAT[1]`) được dành riêng cho siêu dữ liệu hệ thống, nên cụm dữ liệu đầu tiên tại `DataOffset` luôn mang chỉ số **Cluster 2**. Miền chỉ số cluster hợp lệ là $[2, \text{MaxCluster}]$, kéo theo điều kiện bắt buộc để bảng FAT đủ chứa mọi cluster của volume:
 > $$\frac{SF \times \text{BytsPerSec}}{4} \ge \text{TotalClusters} + 2$$
@@ -119,12 +118,12 @@ Chương trình chỉ giải mã đúng **12 trường trong Boot Sector** và *
 
 Bảng FAT là mảng các mục **4 byte Little-Endian** (`u32`), trong đó mục thứ $N$ nằm tại địa chỉ $\text{Offset}(\text{FAT}_k) + 4N$.
 
-1. **Cơ sở lý thuyết mặt nạ 28-bit (`& 0x0FFFFFFF`):** Theo đặc tả Microsoft `fatgen103`, FAT32 thực chất chỉ dùng **28 bit thấp** để đánh địa chỉ cluster; **4 bit cao (bit 28–31)** được bảo lưu và hệ điều hành không xóa khi định dạng. Nếu không áp mặt nạ `v & 0x0FFFFFFF` ngay trong `doc_fat()`, một mục EOC dạng `0x0FFFFFFF` và `0xFFFFFFFF` hoặc một con trỏ có bit cao khác `0` sẽ bị so sánh sai.
+1. **Cơ sở lý thuyết mặt nạ 28-bit (`& 0x0FFFFFFF`):** Theo đặc tả Microsoft `fatgen103`, FAT32 chỉ dùng **28 bit thấp** để đánh địa chỉ cluster; **4 bit cao (bit 28–31)** được dành riêng và phải được giữ nguyên khi ghi. Nếu không áp mặt nạ `v & 0x0FFFFFFF` ngay trong `doc_fat()`, một mục EOC dạng `0x0FFFFFFF` và `0xFFFFFFFF` hoặc một con trỏ có bit cao khác `0` sẽ bị so sánh sai.
 2. **Cơ sở lý thuyết cắt biên kép trong `doc_fat()` (dẫn chứng offset `0x00083BF4`):**
    Một bảng FAT dài $SF = 1\,024$ sector chứa tổng cộng $1\,024 \times 512 / 4 = 131\,072$ slot 4-byte (`0..131071`). Tuy nhiên, volume chỉ có $\text{MaxCluster} = 130\,812$, tức mục hợp lệ cuối cùng là `FAT[130812]` tại địa chỉ:
    $$\text{Offset}(\text{FAT}_0[130812]) = \text{0x4000} + 130\,812 \times 4 = \text{0x00083BF0} \quad (\text{4 byte: 0x083BF0..0x083BF3})$$
-   Toàn bộ **259 slot thừa** từ chỉ số `130813` đến `131071` (nằm từ offset **`0x00083BF4`** đến **`0x00083FFF`**, ngay trước đầu `FAT1` tại `0x00084000`) chỉ là phần đệm cho tròn sector của bảng FAT, không tương ứng với bất kỳ cluster nào trên vùng Data. Do đó, `doc_fat()` giới hạn độ dài mảng ở `min(n_slots, MaxCluster + 1, max_by_img + 1) = 130,813` mục `[L12]` — vừa ngăn truy cập vượt kích thước tệp ảnh đĩa, vừa đảm bảo đếm số cluster trống khớp tuyệt đối với `FSInfo`.
-3. **Cơ sở lý thuyết duyệt chuỗi chống vòng lặp (`chuoi()`):** Trên ảnh đĩa bị hỏng logic, bảng FAT có thể chứa chu trình ($c_1 \to c_2 \to c_1$) hoặc trỏ vào cluster trống/hỏng. Hàm `chuoi(fat, dau)` duy trì tập `da_tham` lưu các cluster đã đi qua và dừng ngay khi gặp một trong 4 điều kiện: (i) `nxt == 0x00000000` (cluster trống), (ii) `nxt == 0x0FFFFFF7` (bad cluster), (iii) `nxt >= 0x0FFFFFF8` (EOC — sau khi đã nhận cluster hiện tại), hoặc (iv) `nxt` ngoài đoạn $[2, \min(\text{0x0FFFFFEF}, \text{len}(fat)-1)]$ hay đã thuộc `da_tham`, đảm bảo độ phức tạp tối đa $O(\text{TotalClusters})$ và không bao giờ lặp vô hạn.
+   Toàn bộ **259 slot thừa** từ chỉ số `130813` đến `131071` (nằm từ offset **`0x00083BF4`** đến **`0x00083FFF`**, ngay trước đầu `FAT1` tại `0x00084000`) chỉ là phần đệm cho tròn sector của bảng FAT, không tương ứng với bất kỳ cluster nào trên vùng Data. Do đó, `doc_fat()` giới hạn độ dài mảng ở `min(n_slots, MaxCluster + 1, max_by_img + 1) = 130,813` mục `[L12]` — vừa ngăn truy cập vượt kích thước tệp ảnh đĩa, vừa bảo đảm số cluster trống đếm được khớp với `FSInfo`.
+3. **Cơ sở lý thuyết duyệt chuỗi chống vòng lặp (`chuoi()`):** Trên ảnh đĩa bị hỏng logic, bảng FAT có thể chứa chu trình ($c_1 \to c_2 \to c_1$) hoặc trỏ vào cluster trống/hỏng. Hàm `chuoi(fat, dau)` duy trì tập `da_tham` lưu các cluster đã đi qua và dừng ngay khi gặp một trong 4 điều kiện: (i) `nxt == 0x00000000` (cluster trống), (ii) `nxt == 0x0FFFFFF7` (bad cluster), (iii) `nxt >= 0x0FFFFFF8` (EOC — sau khi đã nhận cluster hiện tại), hoặc (iv) `nxt` ngoài đoạn $[2, \min(\text{0x0FFFFFEF}, \text{len}(fat)-1)]$ hay đã thuộc `da_tham`, nên độ phức tạp tối đa là $O(\text{TotalClusters})$ và không lặp vô hạn.
 
 ### Bảng 1.3 — Phân loại giá trị mục FAT32 (sau khi áp mặt nạ `& 0x0FFFFFFF`)
 
@@ -159,7 +158,7 @@ Bảng FAT là mảng các mục **4 byte Little-Endian** (`u32`), trong đó m�
 
 ## 4. Cấu trúc Bảng Thư mục (RDET / SDET), LFN và Trích xuất Cắt Slack
 
-Mỗi thư mục là dãy các slot **32 byte** nằm trong chuỗi cluster của nó. Để đạt 100% điểm tên và đường dẫn trên cả ảnh ẩn, `doc_thu_muc()` giải mã kết hợp **LFN Entry** và **Short Entry (8.3)**.
+Mỗi thư mục là dãy các slot **32 byte** nằm trong chuỗi cluster của nó. Để khôi phục đúng tên và đường dẫn, `doc_thu_muc()` giải mã kết hợp **LFN Entry** và **Short Entry (8.3)**.
 
 ### Bảng 1.4 — Các trường Short Directory Entry (32 byte) thực sự sử dụng
 
@@ -183,9 +182,9 @@ Mỗi thư mục là dãy các slot **32 byte** nằm trong chuỗi cluster củ
 | `0x0D` | 1 B | `u8` | `LDIR_Chksum` | Checksum 8-bit tính trên 11 byte `DIR_Name` của Short Entry đi sau: $s_i = (((s_{i-1} \ \& \ 1) \ll 7) + (s_{i-1} \gg 1) + b_i) \bmod 256$. Mọi mảnh LFN phải có cùng `LDIR_Chksum` và khớp với Short Entry. |
 | `0x1A` | 2 B | `u16` | `LDIR_FstClusLO` | Đặc tả bắt buộc bằng `0x0000` để tương thích ngược; nếu khác `0` thì loại bỏ. |
 
-- **Hai quy tắc bảo toàn tính đúng đắn khi đọc LFN trong `doc_thu_muc()`:**
+- **Hai quy tắc khi đọc LFN trong `doc_thu_muc()`:**
   1. *Giữ bộ đệm LFN xuyên qua ranh giới cluster:* Một tên dài có thể đặt mảnh `0x42` ở cuối cluster đầu của thư mục và mảnh `0x01` + Short Entry ở đầu cluster kế tiếp, nên biến trạng thái `lfn_parts` được duy trì liên tục trên toàn danh sách `cac_cluster` của thư mục.
-  2. *Loại bỏ LFN mồ côi trước entry xóa `0xE5`:* Khi hệ điều hành xóa tập tin, byte đầu của các mục LFN và Short Entry đổi thành `0xE5`, hoặc một tập tin mới chỉ ghi đè Short Entry mà để sót mảnh LFN cũ phía trên. Việc xóa sạch `lfn_parts` ngay khi gặp `0xE5`, sai thứ tự `seq`, hoặc lệch `LDIR_Chksum` đảm bảo không bao giờ gán nhầm tên cũ cho tập tin khác.
+  2. *Loại bỏ LFN mồ côi trước entry xóa `0xE5`:* Khi hệ điều hành xóa tập tin, byte đầu của các mục LFN và Short Entry đổi thành `0xE5`, hoặc một tập tin mới chỉ ghi đè Short Entry mà để sót mảnh LFN cũ phía trên. Việc xóa sạch `lfn_parts` ngay khi gặp `0xE5`, sai thứ tự `seq`, hoặc lệch `LDIR_Chksum` tránh gán nhầm tên cũ cho tập tin khác.
 
 ### Minh chứng Hex trên `clean.img` — RDET (`0x00104000`), SDET `DATA` (`0x00105000`) và Ranh giới Cắt Slack (`0x00121990`)
 
@@ -217,17 +216,17 @@ Mỗi thư mục là dãy các slot **32 byte** nằm trong chuỗi cluster củ
 00121990  FF D9 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
 ```
 
-- **Sự khác biệt bất biến giữa RDET và SDET:** Tại `0x00104000`, RDET mở đầu bằng Volume ID `"LAB_FAT32  "` (`Attr = 0x08`) và entry thư mục con `"DATA       "` tại `0x00104020` (`Attr = 0x10`, `LO = 0x0003`, `size = 0`). Ngược lại, tại `0x00105000`, SDET `DATA` bắt đầu bằng mục `.` (`cluster_dau = 3`) và mục `..` tại `0x00105020` có **`cluster_dau = 0`** (quy ước bắt buộc của FAT32 khi thư mục cha là RDET — dùng trực tiếp để định vị `DATA` và tìm $SC$ ở TH1).
+- **Khác biệt giữa RDET và SDET:** Tại `0x00104000`, RDET mở đầu bằng Volume ID `"LAB_FAT32  "` (`Attr = 0x08`) và entry thư mục con `"DATA       "` tại `0x00104020` (`Attr = 0x10`, `LO = 0x0003`, `size = 0`). Ngược lại, tại `0x00105000`, SDET `DATA` bắt đầu bằng mục `.` (`cluster_dau = 3`) và mục `..` tại `0x00105020` có **`cluster_dau = 0`** (quy ước bắt buộc của FAT32 khi thư mục cha là RDET — dùng trực tiếp để định vị `DATA` và tìm $SC$ ở TH1).
 - **Cơ sở lý thuyết đọc gộp đoạn (`chuoi_thanh_runs`) và cắt bỏ Slack Space (`doc_du_lieu`):**
   Đĩa cấp phát theo bội số của `ClusterSize = 4,096 B`, nên tập tin kích thước $S$ chiếm $\lceil S / 4096 \rceil$ cluster và để thừa $\text{Slack} = (\lceil S / 4096 \rceil \times 4096) - S$ byte ở cuối cluster cuối cùng. Ví dụ với `DATA/D94.JPG` (`entry = 0x00105040`, `cluster_dau = 4` tại `0x00106000`, $S = \text{0x0001B992} = 113\,042\text{ B}$, chiếm 28 cluster `4..31` = $114\,688\text{ B}$):
-  - Địa chỉ byte cuối của tập tin: $\text{0x00106000} + 113\,042 - 1 = \text{0x00121991}$ — trên hexdump thấy rõ dấu kết thúc chuẩn JPEG `FF D9` nằm đúng tại **`0x00121990..0x00121991`**.
-  - Vùng **`0x00121992..0x00121FFF`** dài $114\,688 - 113\,042 = 1\,646\text{ B}$ chứa toàn byte `0x00` là **slack space**. Hàm `doc_du_lieu()` gom chuỗi `[4..31]` thành đoạn liên tiếp `[[4, 28]]` để đọc một lần từ `mmap` với độ dài `min(28 × 4096, 113042) = 113,042` byte, vừa giảm số lời gọi I/O từ $O(N)$ xuống số phân mảnh thực tế, vừa cắt bỏ tuyệt đối vùng slack để khớp SHA-256 gốc.
+  - Địa chỉ byte cuối của tập tin: $\text{0x00106000} + 113\,042 - 1 = \text{0x00121991}$ — trên hexdump, dấu kết thúc JPEG `FF D9` nằm tại **`0x00121990..0x00121991`**.
+  - Vùng **`0x00121992..0x00121FFF`** dài $114\,688 - 113\,042 = 1\,646\text{ B}$ chứa toàn byte `0x00` là **slack space**. Hàm `doc_du_lieu()` gom chuỗi `[4..31]` thành đoạn liên tiếp `[[4, 28]]` để đọc một lần từ `mmap` với độ dài `min(28 × 4096, 113042) = 113,042` byte, vừa giảm số lời gọi I/O từ $O(N)$ xuống số phân mảnh thực tế, vừa loại bỏ vùng slack để nội dung trích xuất đúng bằng kích thước gốc.
 
 ---
 
 ## 5. Kiến trúc Lõi `fat32.py`, Giả mã đầy đủ và Đối chiếu Nhật ký `--info`
 
-Toàn bộ các hàm trong `fat32.py` nhận đầu vào qua đối tượng `ThamSo` mà **không bao giờ đọc cứng lại Boot Sector bên trong** (mô hình "nan quạt"), cho phép `--info`, `TH1`, `TH2` và `TH3` dùng chung một bộ giải mã duy nhất; riêng `duyet_cay()` có thêm tập `da_tham_dir` chặn vòng lặp thư mục đệ quy.
+Các hàm trong `fat32.py` nhận tham số volume qua đối tượng `ThamSo` và không tự đọc lại Boot Sector, nhờ đó `--info`, TH1, TH2 và TH3 dùng chung một bộ giải mã (TH1 tạo `ThamSo` từ tham số đã suy ra); riêng `duyet_cay()` có thêm tập `da_tham_dir` chặn vòng lặp thư mục đệ quy.
 
 ```text
 THUẬT TOÁN: Giải mã cấu trúc Volume FAT32 và trích xuất dữ liệu (fat32.py & --info)
@@ -287,5 +286,5 @@ THUẬT TOÁN: Giải mã cấu trúc Volume FAT32 và trích xuất dữ liệu
 | `[L12]` | `0x4000` | `so_muc=130813`, `FAT0=0x0ffffff8`, `FAT1=0x0fffffff` | Đọc `FAT0` một lần và cắt biên ở `MaxCluster + 1 = 130,813` mục. |
 | `[L13]–[L14]` | `0x104000`, `0x104020` | `/` (`runs=[[2,1]]`), phát hiện thư mục con `DATA` (`clus=3`) | Duyệt RDET tại Cluster 2, bỏ qua Volume ID tại `0x104000`. |
 | `[L15]` | `0x105000` | Đọc thư mục `DATA` (`cluster_dau=3`, `runs=[[3,1]]`) | Duyệt SDET `DATA`, bỏ qua `.` (`0x105000`) và `..` (`0x105020`). |
-| `[L16]–[L20]` | `0x105040`, `0x105060`, `0x105080`, `0x1050a0`, `0x1050c0` | `D94.JPG` (`113042`, `[[4,28]]`), `Q68.PNG` (`345404`, `[[32,85]]`), `U58.PDF` (`275113`, `[[117,68]]`), `Z66.TXT` (`240`, `[[185,1]]`), `F38.JPG` (`345550`, `[[186,85]]`) | Khớp 100% cả 5 tập tin, kích thước, offset entry và chuỗi `runs` với `clean.json`. |
+| `[L16]–[L20]` | `0x105040`, `0x105060`, `0x105080`, `0x1050a0`, `0x1050c0` | `D94.JPG` (`113042`, `[[4,28]]`), `Q68.PNG` (`345404`, `[[32,85]]`), `U58.PDF` (`275113`, `[[117,68]]`), `Z66.TXT` (`240`, `[[185,1]]`), `F38.JPG` (`345550`, `[[186,85]]`) | Khớp cả 5 tập tin, kích thước, offset entry và chuỗi `runs` với `clean.json`. |
 | `[L21]` | Quyết định | `cluster_size=4096, so_tap_tin=5` | Kết thúc `--info` trong `~4–6 ms`; `selftest.py` đạt `5/5`. |

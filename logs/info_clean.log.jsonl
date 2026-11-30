@@ -1,0 +1,21 @@
+{"t": 0.022, "loai": "buoc", "msg": "Đọc chữ ký Boot Sector (0x1FE)", "offset": "0x1fe", "gia_tri": "0xaa55"}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_BytsPerSec", "offset": "0xb", "gia_tri": 512}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_SecPerClus (SC)", "offset": "0xd", "gia_tri": 8}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_RsvdSecCnt (SB)", "offset": "0xe", "gia_tri": 32}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_NumFATs (NF)", "offset": "0x10", "gia_tri": 2}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_TotSec32 (SV)", "offset": "0x20", "gia_tri": 1048572}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_FATSz32 (SF)", "offset": "0x24", "gia_tri": 1024}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_RootClus", "offset": "0x2c", "gia_tri": 2}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_FSInfo", "offset": "0x30", "gia_tri": 1}
+{"t": 0.022, "loai": "buoc", "msg": "Đọc BPB_BkBootSec", "offset": "0x32", "gia_tri": 6}
+{"t": 0.022, "loai": "buoc", "msg": "Tính bố cục volume từ BPB", "offset": "0x104000", "gia_tri": {"cluster_size": 4096, "fat0_offset": "0x4000", "data_offset": "0x104000", "so_cluster": 130811}}
+{"t": 0.059, "loai": "buoc", "msg": "Đọc bảng FAT0", "offset": "0x4000", "gia_tri": {"so_muc": 130813, "FAT0": "0x0ffffff8", "FAT1": "0x0fffffff"}}
+{"t": 0.06, "loai": "buoc", "msg": "Đọc thư mục '/'", "offset": "0x104000", "gia_tri": {"cluster_dau": 2, "runs": [[2, 1]]}}
+{"t": 0.062, "loai": "buoc", "msg": "Phát hiện thư mục con 'DATA'", "offset": "0x104020", "gia_tri": {"cluster_dau": 3}}
+{"t": 0.063, "loai": "buoc", "msg": "Đọc thư mục 'DATA'", "offset": "0x105000", "gia_tri": {"cluster_dau": 3, "runs": [[3, 1]]}}
+{"t": 0.063, "loai": "buoc", "msg": "Phát hiện tập tin 'DATA/D94.JPG'", "offset": "0x105040", "gia_tri": {"size": 113042, "cluster_dau": 4, "runs": [[4, 28]]}}
+{"t": 0.063, "loai": "buoc", "msg": "Phát hiện tập tin 'DATA/Q68.PNG'", "offset": "0x105060", "gia_tri": {"size": 345404, "cluster_dau": 32, "runs": [[32, 85]]}}
+{"t": 0.063, "loai": "buoc", "msg": "Phát hiện tập tin 'DATA/U58.PDF'", "offset": "0x105080", "gia_tri": {"size": 275113, "cluster_dau": 117, "runs": [[117, 68]]}}
+{"t": 0.063, "loai": "buoc", "msg": "Phát hiện tập tin 'DATA/Z66.TXT'", "offset": "0x1050a0", "gia_tri": {"size": 240, "cluster_dau": 185, "runs": [[185, 1]]}}
+{"t": 0.063, "loai": "buoc", "msg": "Phát hiện tập tin 'DATA/F38.JPG'", "offset": "0x1050c0", "gia_tri": {"size": 345550, "cluster_dau": 186, "runs": [[186, 85]]}}
+{"t": 0.063, "loai": "quyet_dinh", "msg": "Hoàn tất đọc thông tin volume FAT32: cluster_size=4096, tìm thấy 5 tập tin", "cluster_size": 4096, "so_tap_tin": 5}
